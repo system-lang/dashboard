@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>My Tasks</title>
+<style>
+body{font-family:Arial,Helvetica,sans-serif;background:#f6f3ee;color:#1c2333;margin:0}
+#box{max-width:460px;margin:90px auto;background:#fff;border:1px solid #e3e7ee;border-radius:14px;padding:30px;text-align:center;line-height:1.6}
+button{margin-top:16px;padding:10px 22px;border:0;border-radius:8px;background:#1f3a5f;color:#fff;font-weight:bold;cursor:pointer}
+</style></head><body>
+<div id="box">Opening your dashboard...</div>
+<script>
+// TASK MANAGER - dashboard page. Upload once. The dashboard itself comes from the Apps Script code,
+// so later changes to the dashboard never need a change here.
+// Only if the Web app URL ever changes: replace it in the next line.
+var WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbw8Ys8dpTeKuuPqOQ664VKpVAQFWJgV0xHaesJwllnT0m58BrB9CnUGTLrqQUASbwHeMA/exec';
+
+(function () {
+  // credentials 'omit' = no Google login is sent, so it does not matter which or how many accounts are signed in
+  function send(fn, args, retries) {
+    return fetch(WEB_APP_URL, {
+      method: 'POST', credentials: 'omit', redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ fn: fn, args: args })
+    }).then(function (r) { return r.text(); }).then(function (text) {
+      var answer;
+      try { answer = JSON.parse(text); } catch (e) { throw new Error('Google did not answer correctly. Please try again.'); }
+      return answer;
+    }).catch(function (err) {
+      if (retries > 0) {
+        return new Promise(function (ok) { setTimeout(ok, 1500); }).then(function () { return send(fn, args, retries - 1); });
+      }
+      throw err;
+    });
+  }
+  function call(fn, args, retries) {
+    return send(fn, args, retries).then(function (answer) {
+      if (!answer.ok) throw new Error(answer.error || 'Unknown error');
+      return answer.result;
+    });
+  }
+
+  // the dashboard uses google.script.run: same commands, sent through call()
+  function runner(good, bad) {
+    var r = {
+      withSuccessHandler: function (f) { return runner(f, bad); },
+      withFailureHandler: function (f) { return runner(good, f); }
+    };
+    // reading may be repeated after a network problem, saving is never repeated
+    [['tmDash', 2], ['tmDashUpdate', 0]].forEach(function (x) {
+      r[x[0]] = function () {
+        call(x[0], [].slice.call(arguments), x[1]).then(good || function () {}, bad || function () {});
+      };
+    });
+    return r;
+  }
+  window.google = { script: { run: runner(null, null) } };
+
+  function problem(text, again) {
+    var box = document.getElementById('box');
+    box.textContent = text;
+    if (!again) return;
+    var b = document.createElement('button');
+    b.textContent = 'Try again';
+    b.onclick = function () { location.reload(); };
+    box.appendChild(document.createElement('br'));
+    box.appendChild(b);
+  }
+  function watch() { window.addEventListener('hashchange', function () { location.reload(); }); }
+
+  watch();
+  var p = new URLSearchParams(location.hash.slice(1));
+  if (!p.get('u') || !p.get('k')) {
+    problem('This link is not complete. Please open your full personal dashboard link.');
+    return;
+  }
+  call('page', [p.get('u'), p.get('k')], 2).then(function (page) {
+    document.open();
+    document.write(page.html.replace('<head>', function () {
+      return '<head><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">';
+    }));
+    document.close();
+    document.title = page.title;
+    watch();
+  }).catch(function (err) {
+    problem('The dashboard could not be opened. ' + err.message, true);
+  });
+})();
+</script>
+</body></html>
